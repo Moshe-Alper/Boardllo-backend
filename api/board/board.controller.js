@@ -9,7 +9,7 @@ export async function getBoards(req, res) {
             sortDir: req.query.sortDir || 1,
             pageIdx: req.query.pageIdx,
         }
-        const boards = await boardService.query(filterBy)
+        const boards = await boardService.query(filterBy, req.loggedinUser)
         res.json(boards)
     } catch (err) {
         logger.error('Failed to get boards', err)
@@ -19,9 +19,8 @@ export async function getBoards(req, res) {
 
 export async function getBoardById(req, res) {
     try {
-        const boardId = req.params.id
-        const board = await boardService.getById(boardId)
-        res.json(board)
+        // Loaded and access-checked by requireBoardMember
+        res.json(req.board)
     } catch (err) {
         logger.error('Failed to get board', err)
         res.status(400).send({ err: 'Failed to get board' })
@@ -48,35 +47,22 @@ export async function addBoard(req, res) {
 }
 
 export async function updateBoard(req, res) {
-    const { loggedinUser, body: board } = req
-    const { _id: userId, isAdmin } = loggedinUser
-    const boardId = board._id || req.params.id
+    const { body: board } = req
+    // Loaded and access-checked by requireBoardMember
+    const existingBoard = req.board
 
     try {
-        // Fetch the board from database to verify user has access (more secure)
-        const existingBoard = await boardService.getById(boardId)
-        if (!existingBoard) {
-            res.status(404).send('Board not found')
-            return
-        }
-
-        // Check authorization: user must be admin, owner, or a member
-        const userIdStr = userId.toString()
-        const isOwner = existingBoard.owner?._id?.toString() === userIdStr
-        const isMember = existingBoard.members?.some(member => {
-            const memberId = member._id?.toString ? member._id.toString() : String(member._id)
-            return memberId === userIdStr
-        })
-
-        if (!isAdmin && !isOwner && !isMember) {
-            res.status(403).send('Not your board...')
-            return
-        }
+        // The URL id is the one that was authorized - never trust an id from the body
+        board._id = req.params.id
 
         // Ensure members array is preserved from existing board if not provided
         if (!board.members || board.members.length === 0) {
             board.members = existingBoard.members || []
         }
+
+        // Messages are only changed through the msg endpoints, so a PUT
+        // can't be used to rewrite or delete other users' messages
+        board.msgs = existingBoard.msgs || []
 
         if (board.groups) {
             board.groups = board.groups.map(group => ({
@@ -122,9 +108,20 @@ export async function addBoardMsg(req, res) {
 }
 
 export async function removeBoardMsg(req, res) {
+    const { loggedinUser, board } = req
+
     try {
         const boardId = req.params.id
         const { msgId } = req.params
+
+        const msg = (board.msgs || []).find(m => m.id === msgId)
+        if (!msg) return res.status(404).send({ err: 'Message not found' })
+
+        // Only the author, the board owner, or an admin may delete a message
+        const isAuthor = String(msg.by?._id) === String(loggedinUser._id)
+        if (!isAuthor && !boardService.isBoardOwner(board, loggedinUser)) {
+            return res.status(403).send({ err: 'Not Authorized' })
+        }
 
         const removedId = await boardService.removeBoardMsg(boardId, msgId)
         res.send(removedId)

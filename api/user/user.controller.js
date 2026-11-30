@@ -4,7 +4,16 @@ import {socketService} from '../../services/socket.service.js'
 
 export async function getUser(req, res) {
     try {
+        const { loggedinUser } = req
         const user = await userService.getById(req.params.id)
+
+        // Others (e.g. a board member opening the owner's profile) only see
+        // the public fields - not the login username or the user's reviews
+        const isSelf = String(loggedinUser._id) === String(req.params.id)
+        if (!isSelf && !loggedinUser.isAdmin) {
+            const { _id, fullname, imgUrl } = user
+            return res.send({ _id, fullname, imgUrl })
+        }
         res.send(user)
     } catch (err) {
         logger.error('Failed to get user', err)
@@ -37,7 +46,8 @@ export async function deleteUser(req, res) {
 
 export async function updateUser(req, res) {
     try {
-        const user = req.body
+        // Use the authorized URL id, never an _id from the body
+        const user = { ...req.body, _id: req.params.id }
         const savedUser = await userService.update(user)
         res.send(savedUser)
     } catch (err) {

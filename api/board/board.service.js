@@ -15,11 +15,15 @@ export const boardService = {
 	update,
 	addBoardMsg,
 	removeBoardMsg,
+	isBoardMember,
+	isBoardOwner,
+	getAccessInfo,
+	getAccessInfoByTaskId,
 }
 
-async function query(filterBy = { txt: '' }) {
+async function query(filterBy = { txt: '' }, loggedinUser = null) {
 	try {
-        const criteria = _buildCriteria(filterBy)
+        const criteria = _buildCriteria(filterBy, loggedinUser)
         const sort = _buildSort(filterBy)
 
 		const collection = await dbService.getCollection('board')
@@ -43,7 +47,8 @@ async function getById(boardId) {
 
 		const collection = await dbService.getCollection('board')
 		const board = await collection.findOne(criteria)
-        
+		if (!board) return null
+
 		board.createdAt = board._id.getTimestamp()
 		return board
 	} catch (err) {
@@ -136,9 +141,62 @@ async function removeBoardMsg(boardId, msgId) {
 	}
 }
 
-function _buildCriteria(filterBy) {
+// Minimal board doc (owner + members) for an access check
+async function getAccessInfo(boardId) {
+	if (!_isHexId(boardId)) return null
+	const collection = await dbService.getCollection('board')
+	return collection.findOne(
+		{ _id: ObjectId.createFromHexString(boardId) },
+		{ projection: { owner: 1, members: 1 } }
+	)
+}
+
+// Finds the board that contains a task, for access checks on task-level events
+async function getAccessInfoByTaskId(taskId) {
+	if (!taskId) return null
+	const collection = await dbService.getCollection('board')
+	return collection.findOne(
+		{ 'groups.tasks.id': String(taskId) },
+		{ projection: { owner: 1, members: 1 } }
+	)
+}
+
+function isBoardOwner(board, user) {
+	if (!board || !user?._id) return false
+	if (user.isAdmin) return true
+	return _idStr(board.owner?._id) === _idStr(user._id)
+}
+
+function isBoardMember(board, user) {
+	if (!board || !user?._id) return false
+	if (isBoardOwner(board, user)) return true
+	const userId = _idStr(user._id)
+	return (board.members || []).some(member => _idStr(member?._id) === userId)
+}
+
+function _isHexId(id) {
+	return typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id)
+}
+
+function _idStr(id) {
+	return id == null ? '' : String(id)
+}
+
+function _buildCriteria(filterBy, loggedinUser) {
     const criteria = {
         title: { $regex: filterBy.txt, $options: 'i' },
+    }
+
+    // Non-admins only see boards they own or are members of.
+    // Ids may be stored as strings or ObjectIds, so match both forms.
+    if (loggedinUser && !loggedinUser.isAdmin) {
+        const userId = String(loggedinUser._id)
+        const ids = [userId]
+        if (_isHexId(userId)) ids.push(ObjectId.createFromHexString(userId))
+        criteria.$or = [
+            { 'owner._id': { $in: ids } },
+            { 'members._id': { $in: ids } },
+        ]
     }
 
     return criteria
