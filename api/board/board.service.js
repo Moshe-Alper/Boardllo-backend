@@ -53,7 +53,9 @@ async function query(filterBy = { txt: '' }, loggedinUser = null) {
 	}
 }
 
+// Returns null (rather than throwing) for a malformed id, same as for a missing board
 async function getById(boardId) {
+	if (!_isHexId(boardId)) return null
 	try {
         const criteria = { _id: ObjectId.createFromHexString(boardId) }
 
@@ -82,7 +84,7 @@ async function remove(boardId) {
 		const collection = await dbService.getCollection('board')
 		const res = await collection.deleteOne(criteria)
 
-        if(res.deletedCount === 0) throw('Not your board')
+        if (res.deletedCount === 0) throw new Error('Board not found or not owned by user')
 		return boardId
 	} catch (err) {
 		logger.error(`cannot remove board ${boardId}`, err)
@@ -409,7 +411,8 @@ function _idStr(id) {
 
 function _buildCriteria(filterBy, loggedinUser) {
     const criteria = {
-        title: { $regex: filterBy.txt, $options: 'i' },
+        // Escape the search text: it's user input, not a regex
+        title: { $regex: _escapeRegex(filterBy.txt || ''), $options: 'i' },
     }
 
     // Non-admins only see boards they own or are members of.
@@ -430,4 +433,8 @@ function _buildCriteria(filterBy, loggedinUser) {
 function _buildSort(filterBy) {
     if(!filterBy.sortField) return {}
     return { [filterBy.sortField]: filterBy.sortDir }
+}
+
+function _escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

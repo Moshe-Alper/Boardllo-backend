@@ -110,6 +110,15 @@ export function setupSocketAPI(http) {
     })
 }
 
+// Disconnects every client and closes the underlying HTTP server
+export function closeSocketAPI() {
+    if (!gIo) return Promise.resolve()
+    return new Promise(resolve => {
+        gIo.close(() => resolve())
+        gIo = null
+    })
+}
+
 async function _canAccessBoard(socket, boardId) {
     if (!socket.data.user || typeof boardId !== 'string') return false
     try {
@@ -158,11 +167,13 @@ function emitToBoard(boardId, op, excludeSocketId = null) {
 }
 
 async function emitTo({ type, data, label }) {
+    if (!gIo) return // no socket server (tests, or shutting down)
     if (label) gIo.to('watching:' + label).emit(type, data)
     else gIo.emit(type, data)
 }
 
 async function emitToUser({ type, data, userId }) {
+    if (!gIo) return // no socket server (tests, or shutting down)
     userId = userId.toString()
     const socket = await _getUserSocket(userId)
 
@@ -175,6 +186,7 @@ async function emitToUser({ type, data, userId }) {
 }
 
 async function broadcast({ type, data, room = null, userId }) {
+    if (!gIo) return // no socket server (tests, or shutting down)
     userId = userId.toString()
     
     logger.info(`Broadcasting event: ${type}`)
@@ -207,6 +219,7 @@ async function _getAllSockets() {
 
 export const socketService = {
     setupSocketAPI,
+    closeSocketAPI,
     emitTo,
     emitToBoard,
     emitToUser,

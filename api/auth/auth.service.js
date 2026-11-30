@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt'
 
 import { userService } from '../user/user.service.js'
 import { logger } from '../../services/logger.service.js'
+import { conflict, unauthorized } from '../../services/errors.js'
 
 if (!process.env.SECRET) {
 	throw new Error('SECRET environment variable is required (set it in backend/.env)')
@@ -20,10 +21,10 @@ async function login(username, password) {
 	logger.debug(`auth.service - login with username: ${username}`)
 
 	const user = await userService.getByUsername(username)
-	if (!user || !password) return Promise.reject('Invalid username or password')
+	if (!user || !password) throw unauthorized('Invalid username or password')
 
 	const match = await bcrypt.compare(password, user.password)
-	if (!match) return Promise.reject('Invalid username or password')
+	if (!match) throw unauthorized('Invalid username or password')
 
 	delete user.password
 	user._id = user._id.toString()
@@ -33,13 +34,13 @@ async function login(username, password) {
 async function signup({ username, password, fullname, imgUrl }) {
 	const saltRounds = 10
 
+	// Fields are validated by signupBody (auth.schema.js) before reaching here
 	logger.debug(`auth.service - signup with username: ${username}, fullname: ${fullname}`)
-	if (!username || !password || !fullname) return Promise.reject('Missing required signup information')
 
 	const userImgUrl = imgUrl || generateAvatarUrl(fullname)
 
 	const userExist = await userService.getByUsername(username)
-	if (userExist) return Promise.reject('Username already taken')
+	if (userExist) throw conflict('Username already taken')
 
 	const hash = await bcrypt.hash(password, saltRounds)
 	return userService.add({ username, password: hash, fullname, imgUrl: userImgUrl })
@@ -61,7 +62,7 @@ function validateToken(loginToken) {
 		const loggedinUser = JSON.parse(json)
 		return loggedinUser
 	} catch (err) {
-		console.log('Invalid login token')
+		logger.warn('Invalid login token')
 	}
 	return null
 }

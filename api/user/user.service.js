@@ -10,8 +10,6 @@ export const userService = {
 	remove, // Delete (remove user)
 	query, // List (of users)
 	getByUsername, // Used for Login
-    updateImg, // Update user image
-    updateFullname, // Update user fullname
 }
 
 async function query(filterBy = {}) {
@@ -33,13 +31,15 @@ async function query(filterBy = {}) {
     }
 }
 
+// Returns null for a malformed or unknown id
 async function getById(userId) {
+    if (!_isHexId(userId)) return null
     try {
         var criteria = { _id: ObjectId.createFromHexString(userId) }
 
         const collection = await dbService.getCollection('user')
-        const user = await collection.findOne(criteria)
-        delete user.password
+        const user = await collection.findOne(criteria, { projection: { password: 0 } })
+        if (!user) return null
 
         criteria = { byUserId: userId }
 
@@ -67,67 +67,39 @@ async function getByUsername(username) {
 	}
 }
 
+// Resolves to true if a user was deleted
 async function remove(userId) {
+    if (!_isHexId(userId)) return false
     try {
         const criteria = { _id: ObjectId.createFromHexString(userId) }
 
         const collection = await dbService.getCollection('user')
-        await collection.deleteOne(criteria)
+        const { deletedCount } = await collection.deleteOne(criteria)
+        return deletedCount > 0
     } catch (err) {
         logger.error(`cannot remove user ${userId}`, err)
         throw err
     }
 }
 
-async function update(user) {
+// Sets only the given profile fields (fullname / imgUrl); returns the saved user
+// without the password, or null if there's no such user
+async function update(userId, fields) {
+    if (!_isHexId(userId)) return null
     try {
         // peek only updatable properties
-        const userToSave = {
-            _id: ObjectId.createFromHexString(user._id), // needed for the returned obj
-            fullname: user.fullname,
-            imgUrl: user.imgUrl,
-        }
-        const collection = await dbService.getCollection('user')
-        await collection.updateOne({ _id: userToSave._id }, { $set: userToSave })
-        return userToSave
-    } catch (err) {
-        logger.error(`cannot update user ${user._id}`, err)
-        throw err
-    }
-}
+        const $set = {}
+        if (fields.fullname !== undefined) $set.fullname = fields.fullname
+        if (fields.imgUrl !== undefined) $set.imgUrl = fields.imgUrl
 
-async function updateImg(userId, imgUrl) {
-    try {
-        const userToSave = {
-            _id: ObjectId.createFromHexString(userId),
-            imgUrl
-        }
         const collection = await dbService.getCollection('user')
-        await collection.updateOne(
-            { _id: userToSave._id },
-            { $set: { imgUrl: userToSave.imgUrl } }
+        return await collection.findOneAndUpdate(
+            { _id: ObjectId.createFromHexString(userId) },
+            { $set },
+            { returnDocument: 'after', projection: { password: 0 } }
         )
-        return userToSave
     } catch (err) {
-        logger.error(`cannot update user image ${userId}`, err)
-        throw err
-    }
-}
-
-async function updateFullname(userId, fullname) {
-    try {
-        const userToSave = {
-            _id: ObjectId.createFromHexString(userId),
-            fullname
-        }
-        const collection = await dbService.getCollection('user')
-        await collection.updateOne(
-            { _id: userToSave._id },
-            { $set: { fullname: userToSave.fullname } }
-        )
-        return userToSave
-    } catch (err) {
-        logger.error(`cannot update user fullname ${userId}`, err)
+        logger.error(`cannot update user ${userId}`, err)
         throw err
     }
 }
@@ -154,7 +126,9 @@ async function add(user) {
 function _buildCriteria(filterBy) {
 	const criteria = {}
 	if (filterBy.txt) {
-		const txtCriteria = { $regex: filterBy.txt, $options: 'i' }
+		// Escape the search text: it's user input, not a regex
+		const txt = filterBy.txt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+		const txtCriteria = { $regex: txt, $options: 'i' }
 		criteria.$or = [
 			{
 				username: txtCriteria,
@@ -168,4 +142,8 @@ function _buildCriteria(filterBy) {
 		criteria.score = { $gte: filterBy.minBalance }
 	}
 	return criteria
+}
+
+function _isHexId(id) {
+	return typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id)
 }

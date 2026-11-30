@@ -2,16 +2,22 @@ import express from 'express'
 
 import { requireAuth, requireAdmin } from '../../middlewares/requireAuth.middleware.js'
 import { requireSelfOrAdmin } from '../../middlewares/requireSelfOrAdmin.middleware.js'
+import { validate } from '../../middlewares/validate.middleware.js'
+import { asyncHandler as h } from '../../services/errors.js'
 
 import { getUser, getUsers, deleteUser, updateUser, updateUserImg, updateUserFullname } from './user.controller.js'
+import { userParams, userQuery, updateUserBody, updateImgBody, updateFullnameBody } from './user.schema.js'
 
 const router = express.Router()
 
-router.get('/', requireAuth, requireAdmin, getUsers) // only the admin page lists users
-router.get('/:id', requireAuth, getUser) // non-self, non-admin callers get public fields only
-router.put('/:id', requireAuth, requireSelfOrAdmin, updateUser)
-router.put('/:id/img', requireAuth, requireSelfOrAdmin, updateUserImg)
-router.put('/:id/fullname', requireAuth, requireSelfOrAdmin, updateUserFullname)
-router.delete('/:id', requireAuth, requireAdmin, deleteUser)
+// A malformed :id answers 404, like an unknown one
+const params = validate({ params: userParams, notFoundMsg: 'User not found' })
+
+router.get('/', requireAuth, requireAdmin, validate({ query: userQuery }), h(getUsers)) // only the admin page lists users
+router.get('/:id', requireAuth, params, h(getUser)) // non-self, non-admin callers get public fields only
+router.put('/:id', requireAuth, params, requireSelfOrAdmin, validate({ body: updateUserBody }), h(updateUser))
+router.put('/:id/img', requireAuth, params, requireSelfOrAdmin, validate({ body: updateImgBody }), h(updateUserImg))
+router.put('/:id/fullname', requireAuth, params, requireSelfOrAdmin, validate({ body: updateFullnameBody }), h(updateUserFullname))
+router.delete('/:id', requireAuth, requireAdmin, params, h(deleteUser))
 
 export const userRoutes = router
