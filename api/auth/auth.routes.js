@@ -1,7 +1,10 @@
 import express from 'express'
 import rateLimit from 'express-rate-limit'
 
+import { validate } from '../../middlewares/validate.middleware.js'
+import { asyncHandler as h } from '../../services/errors.js'
 import { login, signup, logout } from './auth.controller.js'
+import { loginBody, signupBody } from './auth.schema.js'
 
 const router = express.Router()
 
@@ -14,8 +17,8 @@ const loginLimiter = rateLimit({
 	message: { err: 'Too many login attempts, please try again later' },
 })
 
-router.post('/login', loginLimiter, login)
-router.post('/signup', signup)
-router.post('/logout', logout)
+router.post('/login', loginLimiter, validate({ body: loginBody }), h(login))
+router.post('/signup', validate({ body: signupBody }), h(signup))
+router.post('/logout', h(logout))
 
 export const authRoutes = router

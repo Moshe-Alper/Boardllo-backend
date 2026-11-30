@@ -1,76 +1,45 @@
-import { logger } from '../../services/logger.service.js'
 import { socketService } from '../../services/socket.service.js'
+import { notFound } from '../../services/errors.js'
 import { userService } from '../user/user.service.js'
-import { authService } from '../auth/auth.service.js'
 import { reviewService } from './review.service.js'
 
+// Params, query and body are validated in review.routes.js
+
 export async function getReviews(req, res) {
-	try {
-		const reviews = await reviewService.query(req.query)
-		res.send(reviews)
-	} catch (err) {
-		logger.error('Cannot get reviews', err)
-		res.status(400).send({ err: 'Failed to get reviews' })
-	}
+	const reviews = await reviewService.query(req.query)
+	res.send(reviews)
 }
 
 export async function deleteReview(req, res) {
-	var { loggedinUser } = req
-    const { id: reviewId } = req.params
-    
-	try {
-		const deletedCount = await reviewService.remove(reviewId)
-		if (deletedCount === 1) {
-            socketService.broadcast({ type: 'review-removed', data: reviewId, userId: loggedinUser._id })
-			res.send({ msg: 'Deleted successfully' })
-		} else {
-			res.status(400).send({ err: 'Cannot remove review' })
-		}
-	} catch (err) {
-		logger.error('Failed to delete review', err)
-		res.status(400).send({ err: 'Failed to delete review' })
-	}
+	const { loggedinUser } = req
+	const { id: reviewId } = req.params
+
+	// Only the author (or an admin) can delete - otherwise nothing matches
+	const deletedCount = await reviewService.remove(reviewId)
+	if (deletedCount !== 1) throw notFound('Review not found')
+
+	socketService.broadcast({ type: 'review-removed', data: reviewId, userId: loggedinUser._id })
+	res.send({ msg: 'Deleted successfully' })
 }
 
 export async function addReview(req, res) {
-	var { loggedinUser } = req
+	const { loggedinUser } = req
+	const { aboutUserId, txt } = req.body
 
-	try {
-		var review = req.body
-		const { aboutUserId } = review
-		review.byUserId = loggedinUser._id
-		review = await reviewService.add(review)
+	const aboutUser = await userService.getById(aboutUserId)
+	if (!aboutUser) throw notFound('User not found')
 
-		// Give the user credit for adding a review
-		// var user = await userService.getById(review.byUserId)
-		// user.score += 10
+	const review = await reviewService.add({ byUserId: loggedinUser._id, aboutUserId, txt })
 
-		loggedinUser.score += 10
-		await userService.update(loggedinUser)
+	// prepare the saved review for sending out
+	delete aboutUser.givenReviews
+	review.byUser = { _id: loggedinUser._id, fullname: loggedinUser.fullname, imgUrl: loggedinUser.imgUrl }
+	review.aboutUser = { _id: aboutUser._id, fullname: aboutUser.fullname, imgUrl: aboutUser.imgUrl }
+	delete review.aboutUserId
+	delete review.byUserId
 
-		// Update user score in login token as well
+	socketService.broadcast({ type: 'review-added', data: review, userId: loggedinUser._id })
+	socketService.emitToUser({ type: 'review-about-you', data: review, userId: aboutUser._id })
 
-		const loginToken = authService.getLoginToken(loggedinUser)
-		res.cookie('loginToken', loginToken)
-
-		// prepare the updated review for sending out
-
-		review.byUser = loggedinUser
-		review.aboutUser = await userService.getById(aboutUserId)
-
-		delete review.aboutUser.givenReviews
-		delete review.aboutUserId
-		delete review.byUserId
-
-		socketService.broadcast({ type: 'review-added', data: review, userId: loggedinUser._id })
-		socketService.emitToUser({ type: 'review-about-you', data: review, userId: review.aboutUser._id })
-
-		const fullUser = await userService.getById(loggedinUser._id)
-		socketService.emitTo({ type: 'user-updated', data: fullUser, label: fullUser._id })
-
-		res.send(review)
-	} catch (err) {
-		logger.error('Failed to add review', err)
-		res.status(400).send({ err: 'Failed to add review' })
-	}
+	res.send(review)
 }

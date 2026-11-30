@@ -47,6 +47,23 @@ Start the development server:
 npm run dev
 ```
 
+### Running the Tests
+
+```sh
+npm test            # run once
+npm run test:watch  # re-run on change
+```
+
+Tests use Vitest + Supertest against an in-memory MongoDB (`mongodb-memory-server`),
+so they never touch the dev or production database. The first run downloads a MongoDB binary.
+
+### Validation and Errors
+
+Request bodies, queries and ids are validated with zod (`api/*/*.schema.js`) before
+reaching a controller. Every error response is JSON: `{ err, details? }` —
+400 for invalid input (with `details` listing each bad field), 401/403 for auth,
+404 for unknown or malformed ids, and 500 (with no internals) for anything unexpected.
+
 ### API Endpoints
 
 - **User Routes**

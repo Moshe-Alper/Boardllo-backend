@@ -3,6 +3,8 @@ import express from 'express'
 import { requireAuth } from '../../middlewares/requireAuth.middleware.js'
 import { log } from '../../middlewares/logger.middleware.js'
 import { requireBoardMember, requireBoardOwner } from '../../middlewares/requireBoardMember.middleware.js'
+import { validate } from '../../middlewares/validate.middleware.js'
+import { asyncHandler as h } from '../../services/errors.js'
 
 import {
     getBoards, getBoardById, addBoard, patchBoard, removeBoard,
@@ -11,36 +13,43 @@ import {
     addTaskComment, updateTaskComment, removeTaskComment,
     addBoardMsg, removeBoardMsg,
 } from './board.controller.js'
+import {
+    boardQuery, addBoardBody, patchBoardBody,
+    addGroupBody, patchGroupBody, moveGroupBody,
+    addTaskBody, patchTaskBody, moveTaskBody,
+    commentBody, msgBody,
+} from './board.schema.js'
 
 const router = express.Router()
 
-// Every board route requires a logged-in user
+// Every board route requires a logged-in user.
+// Order on each route: access check (401/403/404) -> body validation (400) -> handler.
 router.use(requireAuth)
 
-router.get('/', log, getBoards) // returns only boards the user owns / is a member of
-router.get('/:id', log, requireBoardMember, getBoardById)
-router.post('/', log, addBoard)
-router.patch('/:id', requireBoardMember, patchBoard)
-router.delete('/:id', requireBoardOwner, removeBoard)
+router.get('/', log, validate({ query: boardQuery }), h(getBoards)) // only boards the user owns / is a member of
+router.get('/:id', log, requireBoardMember, h(getBoardById))
+router.post('/', log, validate({ body: addBoardBody }), h(addBoard))
+router.patch('/:id', requireBoardMember, validate({ body: patchBoardBody }), h(patchBoard))
+router.delete('/:id', requireBoardOwner, h(removeBoard))
 
 // Each change is its own small request, saved with a targeted Mongo update.
 // There is deliberately no "PUT the whole board" route: members and msgs
 // can't be written by clients, and concurrent edits don't overwrite each other.
-router.post('/:id/group', requireBoardMember, addGroup)
-router.patch('/:id/group/:groupId', requireBoardMember, patchGroup)
-router.delete('/:id/group/:groupId', requireBoardMember, removeGroup)
-router.put('/:id/group/:groupId/move', requireBoardMember, moveGroup)
+router.post('/:id/group', requireBoardMember, validate({ body: addGroupBody }), h(addGroup))
+router.patch('/:id/group/:groupId', requireBoardMember, validate({ body: patchGroupBody }), h(patchGroup))
+router.delete('/:id/group/:groupId', requireBoardMember, h(removeGroup))
+router.put('/:id/group/:groupId/move', requireBoardMember, validate({ body: moveGroupBody }), h(moveGroup))
 
-router.post('/:id/group/:groupId/task', requireBoardMember, addTask)
-router.patch('/:id/group/:groupId/task/:taskId', requireBoardMember, patchTask)
-router.delete('/:id/group/:groupId/task/:taskId', requireBoardMember, removeTask)
-router.put('/:id/task/:taskId/move', requireBoardMember, moveTask)
+router.post('/:id/group/:groupId/task', requireBoardMember, validate({ body: addTaskBody }), h(addTask))
+router.patch('/:id/group/:groupId/task/:taskId', requireBoardMember, validate({ body: patchTaskBody }), h(patchTask))
+router.delete('/:id/group/:groupId/task/:taskId', requireBoardMember, h(removeTask))
+router.put('/:id/task/:taskId/move', requireBoardMember, validate({ body: moveTaskBody }), h(moveTask))
 
-router.post('/:id/group/:groupId/task/:taskId/comment', requireBoardMember, addTaskComment)
-router.patch('/:id/group/:groupId/task/:taskId/comment/:commentId', requireBoardMember, updateTaskComment)
-router.delete('/:id/group/:groupId/task/:taskId/comment/:commentId', requireBoardMember, removeTaskComment)
+router.post('/:id/group/:groupId/task/:taskId/comment', requireBoardMember, validate({ body: commentBody }), h(addTaskComment))
+router.patch('/:id/group/:groupId/task/:taskId/comment/:commentId', requireBoardMember, validate({ body: commentBody }), h(updateTaskComment))
+router.delete('/:id/group/:groupId/task/:taskId/comment/:commentId', requireBoardMember, h(removeTaskComment))
 
-router.post('/:id/msg', requireBoardMember, addBoardMsg)
-router.delete('/:id/msg/:msgId', requireBoardMember, removeBoardMsg)
+router.post('/:id/msg', requireBoardMember, validate({ body: msgBody }), h(addBoardMsg))
+router.delete('/:id/msg/:msgId', requireBoardMember, h(removeBoardMsg))
 
 export const boardRoutes = router

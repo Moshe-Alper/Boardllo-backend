@@ -13,6 +13,9 @@ const logsDir = './logs'
 if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir)
 
 function doLog(level, ...args) {
+	// Keep test output readable and don't write test runs into the log file
+	if (process.env.NODE_ENV === 'test' && !process.env.TEST_LOGS) return
+
 	const store = asyncLocalStorage.getStore()
 	const userId = store?.loggedinUser?._id
 
