@@ -1,6 +1,7 @@
 import {userService} from './user.service.js'
 import {logger} from '../../services/logger.service.js'
 import {socketService} from '../../services/socket.service.js'
+import {boardService} from '../board/board.service.js'
 
 export async function getUser(req, res) {
     try {
@@ -67,6 +68,9 @@ export async function updateUserImg(req, res) {
         }
 
         const savedUser = await userService.updateImg(id, imgUrl)
+        // Boards hold a copy of each member's profile - update it server-side
+        // (clients can no longer write a board's members list)
+        await boardService.syncMemberProfile(id, { imgUrl })
         res.send(savedUser)
     } catch (err) {
         logger.error('Failed to update user image', err)
