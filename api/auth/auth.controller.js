@@ -1,6 +1,8 @@
 import { authService } from './auth.service.js'
 import { logger } from '../../services/logger.service.js'
 
+const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: 'strict' }
+
 export async function login(req, res) {
 	const { username, password } = req.body
 	try {
@@ -9,7 +11,7 @@ export async function login(req, res) {
         
 		logger.info('User login: ', user)
         
-		res.cookie('loginToken', loginToken, { sameSite: 'None', secure: true })
+		res.cookie('loginToken', loginToken, COOKIE_OPTIONS)
 		res.json(user)
 	} catch (err) {
 		logger.error('Failed to Login ' + err)
@@ -31,7 +33,7 @@ export async function signup(req, res) {
 		logger.info('User signup:', user)
 		
         const loginToken = authService.getLoginToken(user)
-		res.cookie('loginToken', loginToken, { sameSite: 'None', secure: true })
+		res.cookie('loginToken', loginToken, COOKIE_OPTIONS)
 		res.json(user)
 	} catch (err) {
 		logger.error('Failed to signup ' + err)
@@ -41,7 +43,7 @@ export async function signup(req, res) {
 
 export async function logout(req, res) {
 	try {
-		res.clearCookie('loginToken')
+		res.clearCookie('loginToken', COOKIE_OPTIONS)
 		res.send({ msg: 'Logged out successfully' })
 	} catch (err) {
 		res.status(400).send({ err: 'Failed to logout' })

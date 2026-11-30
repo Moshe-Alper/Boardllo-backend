@@ -21,6 +21,9 @@ app.use(express.json())
 app.use(express.static('public'))
 
 if (process.env.NODE_ENV === 'production') {
+    // Behind one reverse proxy (e.g. Render/Heroku/nginx): use X-Forwarded-For
+    // so req.ip (and the login rate limiter) sees the real client IP
+    app.set('trust proxy', 1)
     app.use(express.static(path.resolve('public')))
 } else {
     const corsOptions = {

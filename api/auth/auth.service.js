@@ -4,7 +4,10 @@ import bcrypt from 'bcrypt'
 import { userService } from '../user/user.service.js'
 import { logger } from '../../services/logger.service.js'
 
-const cryptr = new Cryptr(process.env.SECRET || 'Secret-Puk-1234')
+if (!process.env.SECRET) {
+	throw new Error('SECRET environment variable is required (set it in backend/.env)')
+}
+const cryptr = new Cryptr(process.env.SECRET)
 
 export const authService = {
 	signup,
@@ -17,18 +20,17 @@ async function login(username, password) {
 	logger.debug(`auth.service - login with username: ${username}`)
 
 	const user = await userService.getByUsername(username)
-	if (!user) return Promise.reject('Invalid username or password')
+	if (!user || !password) return Promise.reject('Invalid username or password')
 
-	// TODO: un-comment for real login
-	// const match = await bcrypt.compare(password, user.password)
-	// if (!match) return Promise.reject('Invalid username or password')
+	const match = await bcrypt.compare(password, user.password)
+	if (!match) return Promise.reject('Invalid username or password')
 
 	delete user.password
 	user._id = user._id.toString()
 	return user
 }
 
-async function signup({ username, password, fullname, imgUrl, isAdmin }) {
+async function signup({ username, password, fullname, imgUrl }) {
 	const saltRounds = 10
 
 	logger.debug(`auth.service - signup with username: ${username}, fullname: ${fullname}`)
@@ -40,7 +42,7 @@ async function signup({ username, password, fullname, imgUrl, isAdmin }) {
 	if (userExist) return Promise.reject('Username already taken')
 
 	const hash = await bcrypt.hash(password, saltRounds)
-	return userService.add({ username, password: hash, fullname, imgUrl: userImgUrl, isAdmin })
+	return userService.add({ username, password: hash, fullname, imgUrl: userImgUrl })
 }
 
 function getLoginToken(user) {
