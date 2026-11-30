@@ -1,5 +1,7 @@
 import { Server } from 'socket.io'
 import { logger } from './logger.service.js'
+import { authService } from '../api/auth/auth.service.js'
+import { boardService } from '../api/board/board.service.js'
 
 let gIo = null
 
@@ -13,16 +15,31 @@ export function setupSocketAPI(http) {
         }
     })
 
+    // Authenticate every socket from the same httpOnly loginToken cookie the REST API uses.
+    // Anonymous sockets may still connect (e.g. to receive public broadcasts),
+    // but cannot join board/task rooms or send board/task events.
+    gIo.use((socket, next) => {
+        const token = _getCookie(socket.handshake.headers.cookie, 'loginToken')
+        socket.data.user = token ? authService.validateToken(token) : null
+        next()
+    })
+
     gIo.on('connection', socket => {
-        logger.info(`New connected socket [id: ${socket.id}]`)
+        const user = socket.data.user
+        if (user) socket.userId = String(user._id)
+        logger.info(`New connected socket [id: ${socket.id}]${user ? ` user: ${user._id}` : ' (anonymous)'}`)
 
         socket.on('disconnect', () => {
             logger.info(`Socket disconnected [id: ${socket.id}]`)
         })
 
         // Board-related events
-        socket.on('board-join', boardId => {
+        socket.on('board-join', async boardId => {
             if (socket.boardId === boardId) return
+            if (!await _canAccessBoard(socket, boardId)) {
+                logger.warn(`Socket [id: ${socket.id}] denied joining board ${boardId}`)
+                return
+            }
             if (socket.boardId) {
                 socket.leave(socket.boardId)
                 logger.info(`Socket is leaving board ${socket.boardId} [id: ${socket.id}]`)
@@ -32,19 +49,23 @@ export function setupSocketAPI(http) {
             logger.info(`Socket is joining board ${boardId} [id: ${socket.id}]`)
         })
 
-        socket.on('board-update', ({ boardId, updatedBoard }) => {
-            logger.info(`Board updated: ${boardId}`)
-            socket.broadcast.to(boardId).emit('board-updated', updatedBoard)
+        socket.on('board-leave', boardId => {
+            if (!socket.boardId || socket.boardId !== boardId) return
+            socket.leave(boardId)
+            logger.info(`Socket is leaving board ${boardId} [id: ${socket.id}]`)
+            delete socket.boardId
         })
 
-        socket.on('card-move', ({ boardId, card }) => {
-            logger.info(`Card moved: ${card.id} on board ${boardId}`)
-            socket.broadcast.to(boardId).emit('card-moved', card)
-        })
+        // Board changes are no longer relayed from clients: the server emits
+        // 'board-op' itself after saving each change (see emitToBoard)
 
         // Task and Comment events
-        socket.on('join-task', taskId => {
+        socket.on('join-task', async taskId => {
             if (socket.myTask === taskId) return
+            if (!await _canAccessTask(socket, taskId)) {
+                logger.warn(`Socket [id: ${socket.id}] denied joining task ${taskId}`)
+                return
+            }
             if (socket.myTask) {
                 socket.leave(socket.myTask)
                 logger.info(`Socket is leaving task ${socket.myTask} [id: ${socket.id}]`)
@@ -62,35 +83,24 @@ export function setupSocketAPI(http) {
             }
         })
 
-        socket.on('user-typing', ({ taskId, username }) => {
-            logger.info(`User ${username} is typing in task ${taskId}`)
+        socket.on('user-typing', ({ taskId } = {}) => {
+            if (!taskId || socket.myTask !== taskId) return
+            // Use the authenticated name rather than whatever the client claims
+            const username = socket.data.user.fullname
             socket.broadcast.to(taskId).emit('user-typing', { username })
         })
 
-        socket.on('user-stopped-typing', ({ taskId }) => {
-            logger.info(`User stopped typing in task ${taskId}`)
+        socket.on('user-stopped-typing', ({ taskId } = {}) => {
+            if (!taskId || socket.myTask !== taskId) return
             socket.broadcast.to(taskId).emit('user-stopped-typing')
         })
 
-        socket.on('comment-added', updatedTask => {
-            logger.info(`New comment added to task ${updatedTask.id}`)
-            socket.broadcast.to(socket.myTask).emit('comment-added', updatedTask)
-        })
-
-        socket.on('comment-updated', updatedTask => {
-            logger.info(`Comment updated in task ${updatedTask.id}`)
-            socket.broadcast.to(socket.myTask).emit('comment-updated', updatedTask)
-        })
-
-        socket.on('comment-removed', updatedTask => {
-            logger.info(`Comment removed from task ${updatedTask.id}`)
-            socket.broadcast.to(socket.myTask).emit('comment-removed', updatedTask)
-        })
-
-        // User session management
-        socket.on('set-user-socket', userId => {
-            logger.info(`Setting socket.userId = ${userId} for socket [id: ${socket.id}]`)
-            socket.userId = userId
+        // User session management.
+        // The user id comes from the verified cookie, never from the client payload.
+        socket.on('set-user-socket', () => {
+            if (!socket.data.user) return
+            socket.userId = String(socket.data.user._id)
+            logger.info(`Setting socket.userId = ${socket.userId} for socket [id: ${socket.id}]`)
         })
 
         socket.on('unset-user-socket', () => {
@@ -98,6 +108,53 @@ export function setupSocketAPI(http) {
             delete socket.userId
         })
     })
+}
+
+async function _canAccessBoard(socket, boardId) {
+    if (!socket.data.user || typeof boardId !== 'string') return false
+    try {
+        const board = await boardService.getAccessInfo(boardId)
+        return boardService.isBoardMember(board, socket.data.user)
+    } catch (err) {
+        logger.error(`Board access check failed for ${boardId}`, err)
+        return false
+    }
+}
+
+async function _canAccessTask(socket, taskId) {
+    if (!socket.data.user || typeof taskId !== 'string') return false
+    try {
+        const board = await boardService.getAccessInfoByTaskId(taskId)
+        return boardService.isBoardMember(board, socket.data.user)
+    } catch (err) {
+        logger.error(`Task access check failed for ${taskId}`, err)
+        return false
+    }
+}
+
+function _getCookie(cookieHeader, name) {
+    if (!cookieHeader) return null
+    for (const part of cookieHeader.split(';')) {
+        const idx = part.indexOf('=')
+        if (idx === -1) continue
+        if (part.slice(0, idx).trim() !== name) continue
+        try {
+            return decodeURIComponent(part.slice(idx + 1).trim())
+        } catch {
+            return null
+        }
+    }
+    return null
+}
+
+// Sends a saved board change to everyone viewing that board.
+// The socket that made the change (sent by the client as X-Socket-Id) is skipped,
+// since it already applied the change itself.
+function emitToBoard(boardId, op, excludeSocketId = null) {
+    if (!gIo) return
+    let target = gIo.to(String(boardId))
+    if (excludeSocketId) target = target.except(excludeSocketId)
+    target.emit('board-op', { ...op, boardId: String(boardId) })
 }
 
 async function emitTo({ type, data, label }) {
@@ -151,6 +208,7 @@ async function _getAllSockets() {
 export const socketService = {
     setupSocketAPI,
     emitTo,
+    emitToBoard,
     emitToUser,
     broadcast,
 }

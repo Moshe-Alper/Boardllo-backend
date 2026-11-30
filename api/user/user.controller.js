@@ -1,10 +1,20 @@
 import {userService} from './user.service.js'
 import {logger} from '../../services/logger.service.js'
 import {socketService} from '../../services/socket.service.js'
+import {boardService} from '../board/board.service.js'
 
 export async function getUser(req, res) {
     try {
+        const { loggedinUser } = req
         const user = await userService.getById(req.params.id)
+
+        // Others (e.g. a board member opening the owner's profile) only see
+        // the public fields - not the login username or the user's reviews
+        const isSelf = String(loggedinUser._id) === String(req.params.id)
+        if (!isSelf && !loggedinUser.isAdmin) {
+            const { _id, fullname, imgUrl } = user
+            return res.send({ _id, fullname, imgUrl })
+        }
         res.send(user)
     } catch (err) {
         logger.error('Failed to get user', err)
@@ -37,7 +47,8 @@ export async function deleteUser(req, res) {
 
 export async function updateUser(req, res) {
     try {
-        const user = req.body
+        // Use the authorized URL id, never an _id from the body
+        const user = { ...req.body, _id: req.params.id }
         const savedUser = await userService.update(user)
         res.send(savedUser)
     } catch (err) {
@@ -57,6 +68,9 @@ export async function updateUserImg(req, res) {
         }
 
         const savedUser = await userService.updateImg(id, imgUrl)
+        // Boards hold a copy of each member's profile - update it server-side
+        // (clients can no longer write a board's members list)
+        await boardService.syncMemberProfile(id, { imgUrl })
         res.send(savedUser)
     } catch (err) {
         logger.error('Failed to update user image', err)
