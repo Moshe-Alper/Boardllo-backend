@@ -25,6 +25,8 @@ export const boardService = {
 	updateTaskComment,
 	removeTaskComment,
 	syncMemberProfile,
+	addMember,
+	removeMember,
 	addBoardMsg,
 	removeBoardMsg,
 	isBoardMember,
@@ -291,6 +293,76 @@ async function syncMemberProfile(userId, fields) {
 		{ arrayFilters: [{ 'm._id': { $in: ids } }] }
 	)
 	await collection.updateMany({ 'owner._id': { $in: ids } }, { $set: ownerSet })
+}
+
+// Adds `member` ({ _id, fullname, imgUrl }) unless they are already on the board.
+// Resolves to 'added', 'exists' or 'no-board'.
+async function addMember(boardId, member) {
+	const ids = _idVariants(member._id)
+	const collection = await dbService.getCollection('board')
+	const res = await collection.updateOne(
+		{ ..._boardCriteria(boardId), 'members._id': { $nin: ids } },
+		{ $push: { members: member } }
+	)
+	if (res.modifiedCount > 0) return 'added'
+	const exists = await collection.countDocuments(_boardCriteria(boardId), { limit: 1 })
+	return exists ? 'exists' : 'no-board'
+}
+
+// Resolves to true if the user was a member and has been removed.
+// In the same atomic update, also takes them off every task they were
+// assigned to or watching (memberIds / watchers).
+async function removeMember(boardId, userId) {
+	const ids = _idVariants(userId)
+	const idStr = String(userId)
+	const withoutUser = arr => ({
+		$cond: [
+			{ $isArray: arr },
+			{ $filter: { input: arr, cond: { $ne: ['$$this', idStr] } } },
+			'$$REMOVE', // leave a missing field missing
+		],
+	})
+	const pipeline = [
+		{
+			$set: {
+				members: { $filter: { input: '$members', cond: { $not: [{ $in: ['$$this._id', ids] }] } } },
+				groups: {
+					$map: {
+						input: { $ifNull: ['$groups', []] },
+						as: 'g',
+						in: {
+							$mergeObjects: [
+								'$$g',
+								{
+									tasks: {
+										$cond: [
+											{ $isArray: '$$g.tasks' },
+											{
+												$map: {
+													input: '$$g.tasks',
+													as: 't',
+													in: {
+														$mergeObjects: [
+															'$$t',
+															{ memberIds: withoutUser('$$t.memberIds'), watchers: withoutUser('$$t.watchers') },
+														],
+													},
+												},
+											},
+											'$$REMOVE',
+										],
+									},
+								},
+							],
+						},
+					},
+				},
+			},
+		},
+	]
+	const collection = await dbService.getCollection('board')
+	const res = await collection.updateOne({ ..._boardCriteria(boardId), 'members._id': { $in: ids } }, pipeline)
+	return res.matchedCount > 0
 }
 
 async function _updateTask(boardId, groupId, taskId, update, extraArrayFilters = []) {

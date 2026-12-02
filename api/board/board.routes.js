@@ -11,13 +11,14 @@ import {
     addGroup, patchGroup, removeGroup, moveGroup,
     addTask, patchTask, removeTask, moveTask,
     addTaskComment, updateTaskComment, removeTaskComment,
+    addMember, removeMember,
     addBoardMsg, removeBoardMsg,
 } from './board.controller.js'
 import {
     boardQuery, addBoardBody, patchBoardBody,
     addGroupBody, patchGroupBody, moveGroupBody,
     addTaskBody, patchTaskBody, moveTaskBody,
-    commentBody, msgBody,
+    commentBody, msgBody, addMemberBody,
 } from './board.schema.js'
 
 const router = express.Router()
@@ -48,6 +49,10 @@ router.put('/:id/task/:taskId/move', requireBoardMember, validate({ body: moveTa
 router.post('/:id/group/:groupId/task/:taskId/comment', requireBoardMember, validate({ body: commentBody }), h(addTaskComment))
 router.patch('/:id/group/:groupId/task/:taskId/comment/:commentId', requireBoardMember, validate({ body: commentBody }), h(updateTaskComment))
 router.delete('/:id/group/:groupId/task/:taskId/comment/:commentId', requireBoardMember, h(removeTaskComment))
+
+// Only the owner adds people; the owner removes anyone, a member can remove themselves (checked in the handler)
+router.post('/:id/member', requireBoardOwner, validate({ body: addMemberBody }), h(addMember))
+router.delete('/:id/member/:userId', requireBoardMember, h(removeMember))
 
 router.post('/:id/msg', requireBoardMember, validate({ body: msgBody }), h(addBoardMsg))
 router.delete('/:id/msg/:msgId', requireBoardMember, h(removeBoardMsg))

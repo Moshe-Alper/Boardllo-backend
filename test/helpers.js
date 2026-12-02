@@ -43,7 +43,7 @@ export async function createBoard(cookie, fields = { title: 'Test board' }) {
 	return res.body
 }
 
-// There's no API to invite members yet, so add them straight in the DB
+// Adds a member straight in the DB (fast setup for tests that aren't about the members API)
 export async function addMember(boardId, user) {
 	const collection = await dbService.getCollection('board')
 	await collection.updateOne(

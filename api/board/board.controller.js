@@ -1,6 +1,7 @@
 import { socketService } from '../../services/socket.service.js'
 import { makeId } from '../../services/util.service.js'
-import { forbidden, notFound } from '../../services/errors.js'
+import { badRequest, conflict, forbidden, notFound } from '../../services/errors.js'
+import { userService } from '../user/user.service.js'
 import { boardService } from './board.service.js'
 
 // Request bodies and queries are validated by the zod schemas in board.schema.js
@@ -175,6 +176,43 @@ export async function removeTaskComment(req, res) {
     if (!task) throw notFound('Comment not found')
     _emit(req, { type: 'task-update', groupId, task })
     res.json({ task })
+}
+
+// --- Members --------------------------------------------------------------
+
+// Owner only (see board.routes.js). Body: { userId }
+export async function addMember(req, res) {
+    const { id: boardId } = req.params
+    const member = await userService.getPublicById(req.body.userId)
+    if (!member) throw notFound('User not found')
+
+    const result = await boardService.addMember(boardId, member)
+    if (result === 'no-board') throw notFound('Board not found')
+    if (result === 'exists') throw conflict('Already a member')
+
+    _emit(req, { type: 'member-add', member })
+    res.json(member)
+}
+
+// The owner (or an admin) may remove anyone but the owner; a member may remove themselves
+export async function removeMember(req, res) {
+    const { loggedinUser, board } = req
+    const { id: boardId, userId } = req.params
+
+    const isSelf = String(loggedinUser._id) === String(userId)
+    if (!isSelf && !boardService.isBoardOwner(board, loggedinUser)) throw forbidden()
+    if (String(board.owner?._id) === String(userId)) throw badRequest('The board owner cannot be removed')
+
+    const isRemoved = await boardService.removeMember(boardId, userId)
+    if (!isRemoved) throw notFound('Member not found')
+
+    // Sent before cutting them off, so the removed user's own tabs hear it too.
+    // Clients also take the user off task memberIds / watchers, as the server did.
+    _emit(req, { type: 'member-remove', userId: String(userId) })
+    const taskIds = (board.groups || []).flatMap(g => (g.tasks || []).map(t => t.id))
+    await socketService.removeUserFromBoard(boardId, userId, taskIds)
+
+    res.send(String(userId))
 }
 
 // --- Board messages -------------------------------------------------------

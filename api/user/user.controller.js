@@ -24,6 +24,12 @@ export async function getUsers(req, res) {
     res.send(users)
 }
 
+// For any logged-in user (e.g. the board "Share" picker): public fields only
+export async function searchUsers(req, res) {
+    const users = await userService.search(req.query.txt)
+    res.send(users)
+}
+
 export async function deleteUser(req, res) {
     const isRemoved = await userService.remove(req.params.id)
     if (!isRemoved) throw notFound('User not found')

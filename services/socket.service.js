@@ -35,7 +35,8 @@ export function setupSocketAPI(http) {
 
         // Board-related events
         socket.on('board-join', async boardId => {
-            if (socket.boardId === boardId) return
+            // Also check the room itself: removeUserFromBoard may have taken the socket out
+            if (socket.boardId === boardId && socket.rooms.has(boardId)) return
             if (!await _canAccessBoard(socket, boardId)) {
                 logger.warn(`Socket [id: ${socket.id}] denied joining board ${boardId}`)
                 return
@@ -61,7 +62,7 @@ export function setupSocketAPI(http) {
 
         // Task and Comment events
         socket.on('join-task', async taskId => {
-            if (socket.myTask === taskId) return
+            if (socket.myTask === taskId && socket.rooms.has(taskId)) return
             if (!await _canAccessTask(socket, taskId)) {
                 logger.warn(`Socket [id: ${socket.id}] denied joining task ${taskId}`)
                 return
@@ -166,6 +167,20 @@ function emitToBoard(boardId, op, excludeSocketId = null) {
     target.emit('board-op', { ...op, boardId: String(boardId) })
 }
 
+// Takes every open socket of `userId` out of the board's room and out of the
+// rooms of the given tasks (task details / typing), e.g. after they are removed
+// from the board - so they stop getting its updates without having to reconnect.
+async function removeUserFromBoard(boardId, userId, taskIds = []) {
+    if (!gIo) return
+    const rooms = [String(boardId), ...taskIds.map(String)]
+    const sockets = await gIo.in(rooms).fetchSockets()
+    for (const socket of sockets) {
+        if (String(socket.data.user?._id) !== String(userId)) continue
+        for (const room of rooms) socket.leave(room)
+        logger.info(`Removed socket [id: ${socket.id}] of user ${userId} from board ${boardId}`)
+    }
+}
+
 async function emitTo({ type, data, label }) {
     if (!gIo) return // no socket server (tests, or shutting down)
     if (label) gIo.to('watching:' + label).emit(type, data)
@@ -222,6 +237,7 @@ export const socketService = {
     closeSocketAPI,
     emitTo,
     emitToBoard,
+    removeUserFromBoard,
     emitToUser,
     broadcast,
 }
