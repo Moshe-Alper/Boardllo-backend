@@ -8,6 +8,12 @@ export const userQuery = z.object({
 	txt: z.string().max(100).default(''),
 })
 
+// Any logged-in user may search, so require a few characters
+// (no listing everyone with an empty query)
+export const userSearchQuery = z.object({
+	txt: z.string().trim().min(2, 'Type at least 2 characters').max(100),
+}).strict()
+
 const imgUrl = z.string().url().max(2000)
 
 // The client sends its whole user object here (username, isAdmin, ...),

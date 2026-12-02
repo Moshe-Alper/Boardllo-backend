@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { text, clientId, timestamp, styleMap, nonEmptyObject } from '../../services/schemas.js'
+import { objectIdStr, text, clientId, timestamp, styleMap, nonEmptyObject } from '../../services/schemas.js'
 
 // Top-level bodies are .strict(): an unexpected field is a 400, not silently
 // saved. Nested objects strip unknown keys (zod's default), so nothing the
@@ -127,3 +127,7 @@ export const moveTaskBody = z.object({
 
 export const commentBody = z.object({ txt: text(5000, 'Comment') }).strict()
 export const msgBody = z.object({ txt: text(2000, 'Message') }).strict()
+
+// --- Members --------------------------------------------------------------
+
+export const addMemberBody = z.object({ userId: objectIdStr }).strict()

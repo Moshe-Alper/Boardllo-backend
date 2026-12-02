@@ -10,7 +10,12 @@ export const userService = {
 	remove, // Delete (remove user)
 	query, // List (of users)
 	getByUsername, // Used for Login
+	getPublicById, // Public fields only (e.g. to add someone to a board)
+	search, // Find people by name (public fields only)
 }
+
+const PUBLIC_FIELDS = { _id: 1, fullname: 1, imgUrl: 1 }
+const SEARCH_LIMIT = 20
 
 async function query(filterBy = {}) {
     const criteria = _buildCriteria(filterBy)
@@ -54,6 +59,35 @@ async function getById(userId) {
         logger.error(`while finding user by id: ${userId}`, err)
         throw err
     }
+}
+
+// { _id, fullname, imgUrl } with _id as a string, or null for a malformed / unknown id
+async function getPublicById(userId) {
+    if (!_isHexId(userId)) return null
+    const collection = await dbService.getCollection('user')
+    const user = await collection.findOne({ _id: ObjectId.createFromHexString(userId) }, { projection: PUBLIC_FIELDS })
+    return user && _toPublic(user)
+}
+
+// Matches the full name only: login usernames stay private
+async function search(txt) {
+    const escaped = txt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    try {
+        const collection = await dbService.getCollection('user')
+        const users = await collection
+            .find({ fullname: { $regex: escaped, $options: 'i' } }, { projection: PUBLIC_FIELDS })
+            .sort({ fullname: 1 })
+            .limit(SEARCH_LIMIT)
+            .toArray()
+        return users.map(_toPublic)
+    } catch (err) {
+        logger.error('cannot search users', err)
+        throw err
+    }
+}
+
+function _toPublic(user) {
+    return { _id: String(user._id), fullname: user.fullname, imgUrl: user.imgUrl }
 }
 
 async function getByUsername(username) {
