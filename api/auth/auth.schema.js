@@ -17,5 +17,9 @@ export const signupBody = z.object({
 		.min(6, 'Password must be at least 6 characters')
 		.max(72, 'Password is too long'),
 	fullname: text(100, 'Full name'),
-	imgUrl: z.string().url().max(2000).optional(),
+	// The signup form sends '' when no picture was picked: treat it as none,
+	// so the server generates an avatar (see auth.service.js)
+	imgUrl: z.union([z.literal(''), z.string().url().max(2000)])
+		.optional()
+		.transform(url => url || undefined),
 })

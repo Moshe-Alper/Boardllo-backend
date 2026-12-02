@@ -20,6 +20,24 @@ describe('POST /api/auth/signup', () => {
 		expect(setCookie).toMatch(/SameSite=Strict/i)
 	})
 
+	it('accepts an empty imgUrl (as the signup form sends) and generates an avatar', async () => {
+		const res = await api()
+			.post('/api/auth/signup')
+			.send({ username: 'noimg', password: 'secret123', fullname: 'No Img', imgUrl: '' })
+
+		expect(res.status).toBe(200)
+		expect(res.body.imgUrl).toMatch(/^https?:\/\//)
+	})
+
+	it('still rejects an imgUrl that is not a URL', async () => {
+		const res = await api()
+			.post('/api/auth/signup')
+			.send({ username: 'badimg', password: 'secret123', fullname: 'Bad Img', imgUrl: 'not a url' })
+
+		expect(res.status).toBe(400)
+		expect(res.body.details).toEqual([{ path: 'body.imgUrl', message: 'Invalid URL' }])
+	})
+
 	it('stores a bcrypt hash, not the plain password', async () => {
 		await signupUser({ username: 'hashme', password: 'secret123' })
 		const users = await dbService.getCollection('user')

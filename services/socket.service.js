@@ -26,7 +26,11 @@ export function setupSocketAPI(http) {
 
     gIo.on('connection', socket => {
         const user = socket.data.user
-        if (user) socket.userId = String(user._id)
+        if (user) {
+            socket.userId = String(user._id)
+            // Every tab of a user shares this room, for events about them (see emitToUserRoom)
+            socket.join(_userRoom(user._id))
+        }
         logger.info(`New connected socket [id: ${socket.id}]${user ? ` user: ${user._id}` : ' (anonymous)'}`)
 
         socket.on('disconnect', () => {
@@ -181,6 +185,20 @@ async function removeUserFromBoard(boardId, userId, taskIds = []) {
     }
 }
 
+// Sends an event to every open socket of one user (all their tabs), even when
+// they aren't viewing a board - e.g. "you were added to / removed from a board".
+// The socket that made the change (X-Socket-Id) is skipped.
+function emitToUserRoom(userId, type, data, excludeSocketId = null) {
+    if (!gIo) return
+    let target = gIo.to(_userRoom(userId))
+    if (excludeSocketId) target = target.except(excludeSocketId)
+    target.emit(type, data)
+}
+
+function _userRoom(userId) {
+    return 'user:' + String(userId)
+}
+
 async function emitTo({ type, data, label }) {
     if (!gIo) return // no socket server (tests, or shutting down)
     if (label) gIo.to('watching:' + label).emit(type, data)
@@ -238,6 +256,7 @@ export const socketService = {
     emitTo,
     emitToBoard,
     removeUserFromBoard,
+    emitToUserRoom,
     emitToUser,
     broadcast,
 }
