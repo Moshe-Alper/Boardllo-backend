@@ -45,6 +45,8 @@ async function connect(cookie) {
 	})
 	socket.ops = []
 	socket.on('board-op', op => socket.ops.push(op))
+	socket.memberships = []
+	socket.on('board-membership', event => socket.memberships.push(event))
 	return socket
 }
 
@@ -122,5 +124,54 @@ describe('member updates over the socket', () => {
 		await api().post(`/api/board/${board._id}/member`).set('Cookie', owner.cookie).send({ userId: member.user._id })
 
 		await joinBoard(memberSocket)
+	})
+})
+
+// 'board-membership' goes to the user's own room, so it reaches them even when
+// they aren't viewing the board (e.g. on the board list)
+describe('membership events to the user themselves', () => {
+	it('tells every tab of a user they were added, without them joining the board', async () => {
+		const other = await signupUser({ fullname: 'Other' })
+		const tab1 = await connect(other.cookie)
+		const tab2 = await connect(other.cookie)
+		const bystander = await connect(member.cookie)
+
+		await api().post(`/api/board/${board._id}/member`).set('Cookie', owner.cookie).send({ userId: other.user._id })
+
+		const expected = { type: 'added', boardId: board._id, title: board.title }
+		expect(await waitFor(() => tab1.memberships.length && tab2.memberships.length)).toBeTruthy()
+		expect(tab1.memberships).toEqual([expected])
+		expect(tab2.memberships).toEqual([expected])
+		// Only the added user hears it
+		expect(await waitFor(() => bystander.memberships.length > 0, 200)).toBe(false)
+	})
+
+	it('tells a user they were removed by the owner, wherever they are', async () => {
+		const onBoardList = await connect(member.cookie)
+
+		await api().delete(`/api/board/${board._id}/member/${member.user._id}`).set('Cookie', owner.cookie)
+
+		expect(await waitFor(() => onBoardList.memberships.length > 0)).toBe(true)
+		expect(onBoardList.memberships).toEqual([{ type: 'removed', boardId: board._id, title: board.title, byOwner: true }])
+	})
+
+	it('tells a member\'s other tabs they left, but not the tab they left from', async () => {
+		const leavingTab = await connect(member.cookie)
+		const otherTab = await connect(member.cookie)
+
+		await api()
+			.delete(`/api/board/${board._id}/member/${member.user._id}`)
+			.set('Cookie', member.cookie)
+			.set('X-Socket-Id', leavingTab.id)
+
+		expect(await waitFor(() => otherTab.memberships.length > 0)).toBe(true)
+		expect(otherTab.memberships).toEqual([{ type: 'removed', boardId: board._id, title: board.title, byOwner: false }])
+		expect(await waitFor(() => leavingTab.memberships.length > 0, 200)).toBe(false)
+	})
+
+	it('does not put anonymous sockets in any user room', async () => {
+		const anonymous = await connect('')
+		await api().post(`/api/board/${board._id}/member`).set('Cookie', owner.cookie).send({ userId: (await signupUser()).user._id })
+		expect(await waitFor(() => anonymous.memberships.length > 0, 200)).toBe(false)
 	})
 })

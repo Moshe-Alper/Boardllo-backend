@@ -191,6 +191,8 @@ export async function addMember(req, res) {
     if (result === 'exists') throw conflict('Already a member')
 
     _emit(req, { type: 'member-add', member })
+    // The new member isn't viewing the board yet: tell them directly, so their board list updates
+    _notifyMembership(req, member._id, { type: 'added', boardId, title: req.board.title })
     res.json(member)
 }
 
@@ -211,6 +213,8 @@ export async function removeMember(req, res) {
     _emit(req, { type: 'member-remove', userId: String(userId) })
     const taskIds = (board.groups || []).flatMap(g => (g.tasks || []).map(t => t.id))
     await socketService.removeUserFromBoard(boardId, userId, taskIds)
+    // Reaches their tabs wherever they are (board list, another board, this board)
+    _notifyMembership(req, userId, { type: 'removed', boardId, title: board.title, byOwner: !isSelf })
 
     res.send(String(userId))
 }
@@ -247,6 +251,11 @@ export async function removeBoardMsg(req, res) {
 // The client sends its socket id so it isn't sent back the change it just made
 function _emit(req, op) {
     socketService.emitToBoard(req.params.id, op, req.get('x-socket-id') || null)
+}
+
+// 'board-membership' goes to the user's own room: { type: 'added' | 'removed', boardId, title, ... }
+function _notifyMembership(req, userId, event) {
+    socketService.emitToUserRoom(userId, 'board-membership', event, req.get('x-socket-id') || null)
 }
 
 function _findComment(board, groupId, taskId, commentId) {
