@@ -2,6 +2,9 @@ import {dbService} from '../../services/db.service.js'
 import {logger} from '../../services/logger.service.js'
 import {reviewService} from '../review/review.service.js'
 import { ObjectId } from 'mongodb'
+import { conflict } from '../../services/errors.js'
+
+const DUPLICATE_KEY = 11000
 
 export const userService = {
 	add, // Create (Signup)
@@ -152,6 +155,8 @@ async function add(user) {
 		await collection.insertOne(userToAdd)
 		return userToAdd
 	} catch (err) {
+		// The unique username index caught a signup that raced another one
+		if (err.code === DUPLICATE_KEY) throw conflict('Username already taken')
 		logger.error('cannot add user', err)
 		throw err
 	}
