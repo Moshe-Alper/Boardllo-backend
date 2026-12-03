@@ -10,11 +10,16 @@ if (!process.env.SECRET) {
 }
 const cryptr = new Cryptr(process.env.SECRET)
 
+// How long a login lasts. GET /api/auth/me issues a fresh token, so people
+// who keep using the app stay logged in; an idle or stolen token stops working.
+export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
 export const authService = {
 	signup,
 	login,
 	getLoginToken,
 	validateToken,
+	getCurrentUser,
 }
 
 async function login(username, password) {
@@ -52,6 +57,7 @@ function getLoginToken(user) {
         fullname: user.fullname, 
         imgUrl: user.imgUrl,
         isAdmin: user.isAdmin,
+        exp: Date.now() + TOKEN_TTL_MS,
     }
 	return cryptr.encrypt(JSON.stringify(userInfo))
 }
@@ -59,12 +65,27 @@ function getLoginToken(user) {
 function validateToken(loginToken) {
 	try {
 		const json = cryptr.decrypt(loginToken)
-		const loggedinUser = JSON.parse(json)
+		const { exp, ...loggedinUser } = JSON.parse(json)
+		// Tokens without an expiry were issued before expiry existed: treat them as expired
+		if (!Number.isFinite(exp) || exp <= Date.now()) {
+			logger.info('Expired login token')
+			return null
+		}
 		return loggedinUser
 	} catch (err) {
 		logger.warn('Invalid login token')
 	}
 	return null
+}
+
+// The logged-in user as stored now (name, picture and admin flag may have
+// changed since the token was issued), or null if the account no longer exists
+async function getCurrentUser(loggedinUser) {
+	const user = await userService.getById(String(loggedinUser._id))
+	if (!user) return null
+	delete user.givenReviews
+	user._id = user._id.toString()
+	return user
 }
 
 function generateAvatarUrl(fullname) {
