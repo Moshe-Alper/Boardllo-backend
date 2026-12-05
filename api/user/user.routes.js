@@ -5,8 +5,8 @@ import { requireSelfOrAdmin } from '../../middlewares/requireSelfOrAdmin.middlew
 import { validate } from '../../middlewares/validate.middleware.js'
 import { asyncHandler as h } from '../../services/errors.js'
 
-import { getUser, getUsers, searchUsers, deleteUser, updateUser, updateUserImg, updateUserFullname } from './user.controller.js'
-import { userParams, userQuery, userSearchQuery, updateUserBody, updateImgBody, updateFullnameBody } from './user.schema.js'
+import { getUser, getUsers, searchUsers, deleteUser, updateUser, updateUserImg, updateUserFullname, updateUserBio } from './user.controller.js'
+import { userParams, userQuery, userSearchQuery, updateUserBody, updateImgBody, updateFullnameBody, updateBioBody } from './user.schema.js'
 
 const router = express.Router()
 
@@ -19,6 +19,7 @@ router.get('/:id', requireAuth, params, h(getUser)) // non-self, non-admin calle
 router.put('/:id', requireAuth, params, requireSelfOrAdmin, validate({ body: updateUserBody }), h(updateUser))
 router.put('/:id/img', requireAuth, params, requireSelfOrAdmin, validate({ body: updateImgBody }), h(updateUserImg))
 router.put('/:id/fullname', requireAuth, params, requireSelfOrAdmin, validate({ body: updateFullnameBody }), h(updateUserFullname))
+router.put('/:id/bio', requireAuth, params, requireSelfOrAdmin, validate({ body: updateBioBody }), h(updateUserBio))
 router.delete('/:id', requireAuth, requireAdmin, params, h(deleteUser))
 
 export const userRoutes = router
