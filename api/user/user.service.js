@@ -1,4 +1,4 @@
-import {dbService} from '../../services/db.service.js'
+import { dbService, USERNAME_COLLATION } from '../../services/db.service.js'
 import {logger} from '../../services/logger.service.js'
 import {reviewService} from '../review/review.service.js'
 import { ObjectId } from 'mongodb'
@@ -96,7 +96,8 @@ function _toPublic(user) {
 async function getByUsername(username) {
 	try {
 		const collection = await dbService.getCollection('user')
-		const user = await collection.findOne({ username })
+		// Ignores case, like the unique index: "Moshik" finds the user "moshik"
+		const user = await collection.findOne({ username }, { collation: USERNAME_COLLATION })
 		return user
 	} catch (err) {
 		logger.error(`while finding user by username: ${username}`, err)
