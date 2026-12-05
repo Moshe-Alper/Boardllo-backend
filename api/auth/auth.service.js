@@ -72,7 +72,7 @@ function validateToken(loginToken) {
 			return null
 		}
 		return loggedinUser
-	} catch (err) {
+	} catch {
 		logger.warn('Invalid login token')
 	}
 	return null
