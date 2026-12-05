@@ -251,6 +251,31 @@ describe('user routes', () => {
 		expect(res.body).not.toHaveProperty('password')
 	})
 
+	it('lets users set and clear their own bio', async () => {
+		const bio = (cookie, body) => api().put(`/api/user/${member.user._id}/bio`).set('Cookie', cookie).send(body)
+
+		const set = await bio(member.cookie, { bio: '  Likes tidy boards  ' })
+		expect(set.status).toBe(200)
+		expect(set.body.bio).toBe('Likes tidy boards')
+		expect(set.body).not.toHaveProperty('password')
+
+		// Public profile field: others see it too
+		const seen = await api().get(`/api/user/${member.user._id}`).set('Cookie', outsider.cookie)
+		expect(seen.body.bio).toBe('Likes tidy boards')
+
+		const cleared = await bio(member.cookie, { bio: '' })
+		expect(cleared.status).toBe(200)
+		expect(cleared.body.bio).toBe('')
+	})
+
+	it('rejects bio edits by others, overlong bios and extra fields', async () => {
+		const bio = (cookie, body) => api().put(`/api/user/${member.user._id}/bio`).set('Cookie', cookie).send(body)
+		expect((await bio(outsider.cookie, { bio: 'Hacked' })).status).toBe(403)
+		expect((await bio(member.cookie, { bio: 'x'.repeat(501) })).status).toBe(400)
+		expect((await bio(member.cookie, { bio: 'ok', isAdmin: true })).status).toBe(400)
+		expect((await bio(member.cookie, {})).status).toBe(400)
+	})
+
 	it('shows other users only public profile fields', async () => {
 		const res = await api().get(`/api/user/${member.user._id}`).set('Cookie', outsider.cookie)
 		expect(res.status).toBe(200)

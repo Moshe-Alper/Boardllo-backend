@@ -25,3 +25,5 @@ export const updateUserBody = z.object({
 
 export const updateImgBody = z.object({ imgUrl }).strict()
 export const updateFullnameBody = z.object({ fullname: text(100, 'Full name') }).strict()
+// An empty bio clears it
+export const updateBioBody = z.object({ bio: z.string().trim().max(500, 'Bio is too long') }).strict()

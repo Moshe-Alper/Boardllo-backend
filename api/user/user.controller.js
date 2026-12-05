@@ -13,8 +13,8 @@ export async function getUser(req, res) {
     // the public fields - not the login username or the user's reviews
     const isSelf = String(loggedinUser._id) === String(req.params.id)
     if (!isSelf && !loggedinUser.isAdmin) {
-        const { _id, fullname, imgUrl } = user
-        return res.send({ _id, fullname, imgUrl })
+        const { _id, fullname, imgUrl, bio } = user
+        return res.send({ _id, fullname, imgUrl, ...(bio && { bio }) })
     }
     res.send(user)
 }
@@ -63,5 +63,14 @@ export async function updateUserFullname(req, res) {
     const savedUser = await userService.update(id, { fullname })
     if (!savedUser) throw notFound('User not found')
     await boardService.syncMemberProfile(id, { fullname })
+    res.send(savedUser)
+}
+
+// Boards don't keep a copy of the bio, so there's nothing to sync
+export async function updateUserBio(req, res) {
+    const { id } = req.params
+    const { bio } = req.body
+    const savedUser = await userService.update(id, { bio })
+    if (!savedUser) throw notFound('User not found')
     res.send(savedUser)
 }

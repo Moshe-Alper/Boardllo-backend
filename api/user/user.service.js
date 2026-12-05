@@ -129,6 +129,7 @@ async function update(userId, fields) {
         const $set = {}
         if (fields.fullname !== undefined) $set.fullname = fields.fullname
         if (fields.imgUrl !== undefined) $set.imgUrl = fields.imgUrl
+        if (fields.bio !== undefined) $set.bio = fields.bio
 
         const collection = await dbService.getCollection('user')
         return await collection.findOneAndUpdate(
