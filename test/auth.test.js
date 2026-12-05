@@ -1,7 +1,16 @@
 import { describe, it, expect } from 'vitest'
+import Cryptr from 'cryptr'
+import { ObjectId } from 'mongodb'
 
-import { api, signupUser, getLoginCookie } from './helpers.js'
+import { api, signupUser, getLoginCookie, adminCookie } from './helpers.js'
 import { dbService } from '../services/db.service.js'
+import { TOKEN_TTL_MS } from '../api/auth/auth.service.js'
+
+// A correctly encrypted token with any payload, to test what the server does with it
+function cookieWithPayload(payload) {
+	const token = new Cryptr(process.env.SECRET).encrypt(JSON.stringify(payload))
+	return `loginToken=${encodeURIComponent(token)}`
+}
 
 describe('POST /api/auth/signup', () => {
 	it('creates the user, logs them in with an httpOnly cookie, and never returns the password', async () => {
@@ -163,5 +172,59 @@ describe('login rate limiting', () => {
 		// Even the right password is refused until the window passes
 		const blocked = await api().post('/api/auth/login').send({ username: 'dave', password: 'secret123' })
 		expect(blocked.status).toBe(429)
+	})
+})
+
+describe('login expiry', () => {
+	it('sets a cookie that lasts as long as the token', async () => {
+		const res = await api()
+			.post('/api/auth/signup')
+			.send({ username: 'erin', password: 'secret123', fullname: 'Erin' })
+		const setCookie = res.headers['set-cookie'].find(c => c.startsWith('loginToken='))
+		expect(setCookie).toMatch(new RegExp(`Max-Age=${TOKEN_TTL_MS / 1000}`))
+	})
+
+	it('answers 401 for an expired token, on REST and on /me', async () => {
+		const { user } = await signupUser()
+		const expired = cookieWithPayload({ _id: user._id, fullname: user.fullname, exp: Date.now() - 1000 })
+
+		expect((await api().get('/api/board').set('Cookie', expired)).status).toBe(401)
+		expect((await api().get('/api/auth/me').set('Cookie', expired)).status).toBe(401)
+	})
+
+	it('answers 401 for a token issued before expiry existed (no exp)', async () => {
+		const { user } = await signupUser()
+		const legacy = cookieWithPayload({ _id: user._id, fullname: user.fullname })
+		expect((await api().get('/api/board').set('Cookie', legacy)).status).toBe(401)
+	})
+})
+
+describe('GET /api/auth/me', () => {
+	it('answers 401 without a cookie', async () => {
+		const res = await api().get('/api/auth/me')
+		expect(res.status).toBe(401)
+	})
+
+	it('returns the user as stored now, without the password, and renews the login', async () => {
+		const { user, cookie } = await signupUser({ fullname: 'Old Name' })
+		const users = await dbService.getCollection('user')
+		await users.updateOne({ _id: ObjectId.createFromHexString(user._id) }, { $set: { fullname: 'New Name' } })
+
+		const res = await api().get('/api/auth/me').set('Cookie', cookie)
+		expect(res.status).toBe(200)
+		expect(res.body).toMatchObject({ _id: user._id, fullname: 'New Name', isAdmin: false })
+		expect(res.body).not.toHaveProperty('password')
+		expect(res.body).not.toHaveProperty('givenReviews')
+
+		const renewed = getLoginCookie(res)
+		expect(renewed).toBeTruthy()
+		expect((await api().get('/api/board').set('Cookie', renewed)).status).toBe(200)
+	})
+
+	it('answers 401 and clears the cookie when the account no longer exists', async () => {
+		const res = await api().get('/api/auth/me').set('Cookie', adminCookie())
+		expect(res.status).toBe(401)
+		const cleared = res.headers['set-cookie'].find(c => c.startsWith('loginToken='))
+		expect(cleared).toMatch(/loginToken=;/)
 	})
 })
