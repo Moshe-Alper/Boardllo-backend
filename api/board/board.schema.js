@@ -32,6 +32,8 @@ const label = z.object({
 
 const boardFields = {
 	title: text(200, 'Title'),
+	// May be empty, to clear it
+	description: z.string().trim().max(5000, 'Description is too long'),
 	isStarred: z.boolean(),
 	archivedAt: timestamp,
 	style: styleMap,
@@ -43,9 +45,15 @@ export const addBoardBody = z.object({
 	title: boardFields.title.default('New Board'),
 	archivedAt: boardFields.archivedAt.default(null),
 	isStarred: boardFields.isStarred.default(false),
-}).partial({ style: true, labels: true }).strict()
+}).partial({ style: true, labels: true, description: true }).strict()
 
 export const patchBoardBody = z.object(boardFields).partial().strict().refine(nonEmptyObject, NOTHING_TO_UPDATE)
+
+// POST /:id/copy - the new board's title, and whether to bring the cards along (not just the lists)
+export const copyBoardBody = z.object({
+	title: boardFields.title,
+	keepCards: z.boolean().default(true),
+}).strict()
 
 // --- Group ----------------------------------------------------------------
 

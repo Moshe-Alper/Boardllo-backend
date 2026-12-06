@@ -7,7 +7,7 @@ import { validate } from '../../middlewares/validate.middleware.js'
 import { asyncHandler as h } from '../../services/errors.js'
 
 import {
-    getBoards, getBoardById, addBoard, patchBoard, removeBoard,
+    getBoards, getBoardById, addBoard, copyBoard, patchBoard, removeBoard,
     addGroup, patchGroup, removeGroup, moveGroup,
     addTask, patchTask, removeTask, moveTask,
     addTaskComment, updateTaskComment, removeTaskComment,
@@ -15,7 +15,7 @@ import {
     addBoardMsg, removeBoardMsg,
 } from './board.controller.js'
 import {
-    boardQuery, addBoardBody, patchBoardBody,
+    boardQuery, addBoardBody, copyBoardBody, patchBoardBody,
     addGroupBody, patchGroupBody, moveGroupBody,
     addTaskBody, patchTaskBody, moveTaskBody,
     commentBody, msgBody, addMemberBody,
@@ -30,6 +30,7 @@ router.use(requireAuth)
 router.get('/', log, validate({ query: boardQuery }), h(getBoards)) // only boards the user owns / is a member of
 router.get('/:id', log, requireBoardMember, h(getBoardById))
 router.post('/', log, validate({ body: addBoardBody }), h(addBoard))
+router.post('/:id/copy', log, requireBoardMember, validate({ body: copyBoardBody }), h(copyBoard))
 router.patch('/:id', requireBoardMember, validate({ body: patchBoardBody }), h(patchBoard))
 router.delete('/:id', requireBoardOwner, h(removeBoard))
 

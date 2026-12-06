@@ -29,6 +29,7 @@ export const boardService = {
 	removeMember,
 	addBoardMsg,
 	removeBoardMsg,
+	addActivities,
 	isBoardMember,
 	isBoardOwner,
 	getAccessInfo,
@@ -41,7 +42,8 @@ async function query(filterBy = { txt: '' }, loggedinUser = null) {
         const sort = _buildSort(filterBy)
 
 		const collection = await dbService.getCollection('board')
-		var boardCursor = await collection.find(criteria, { sort })
+		// The activity log is only needed on the board page (getById), not in board lists
+		var boardCursor = await collection.find(criteria, { sort, projection: { activities: 0 } })
 
 		if (filterBy.pageIdx !== undefined) {
 			boardCursor.skip(filterBy.pageIdx * PAGE_SIZE).limit(PAGE_SIZE)
@@ -409,6 +411,15 @@ function _boardCriteria(boardId) {
 function _idVariants(id) {
 	const str = String(id)
 	return _isHexId(str) ? [str, ObjectId.createFromHexString(str)] : [str]
+}
+
+// Newest first, keeping only the latest `max` entries
+async function addActivities(boardId, activities, max) {
+	if (!activities.length) return
+	const collection = await dbService.getCollection('board')
+	await collection.updateOne(_boardCriteria(boardId), {
+		$push: { activities: { $each: [...activities].reverse(), $position: 0, $slice: max } },
+	})
 }
 
 async function addBoardMsg(boardId, msg) {
