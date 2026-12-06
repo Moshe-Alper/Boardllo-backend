@@ -97,6 +97,29 @@ describe('PATCH /api/board/:id', () => {
 		expect(String(saved.owner._id)).toBe(owner.user._id)
 		expect(saved.members.map(m => String(m._id))).not.toContain(outsider.user._id)
 	})
+
+	it('lets only the owner (or an admin) close or reopen the board', async () => {
+		const { board } = await boardWithMember()
+		const patch = (cookie, body) => api().patch(`/api/board/${board._id}`).set('Cookie', cookie).send(body)
+
+		// A member can't close it, even together with an allowed change - and nothing is saved
+		const res = await patch(member.cookie, { title: 'Renamed', archivedAt: Date.now() })
+		expect(res.status).toBe(403)
+		let saved = await getBoardFromDb(board._id)
+		expect(saved.archivedAt).toBe(null)
+		expect(saved.title).toBe(board.title)
+
+		expect((await patch(owner.cookie, { archivedAt: Date.now() })).status).toBe(200)
+		expect((await getBoardFromDb(board._id)).archivedAt).not.toBe(null)
+
+		// ...nor reopen it
+		expect((await patch(member.cookie, { archivedAt: null })).status).toBe(403)
+		expect((await getBoardFromDb(board._id)).archivedAt).not.toBe(null)
+
+		expect((await patch(adminCookie(), { archivedAt: null })).status).toBe(200)
+		saved = await getBoardFromDb(board._id)
+		expect(saved.archivedAt).toBe(null)
+	})
 })
 
 describe('POST /api/board', () => {
