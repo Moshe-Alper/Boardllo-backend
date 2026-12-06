@@ -1,1 +1,0 @@
-import{T as e}from"./index-4_v9HTWx.js";var t=e();function n(){return(0,t.jsxs)(`div`,{className:`loader-container`,children:[(0,t.jsxs)(`div`,{className:`loader`,children:[(0,t.jsx)(`span`,{}),(0,t.jsx)(`span`,{}),(0,t.jsx)(`span`,{}),(0,t.jsx)(`span`,{})]}),(0,t.jsx)(`p`,{children:`Loading, please wait...`})]})}export{n as t};
