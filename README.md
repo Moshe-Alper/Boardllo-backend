@@ -36,8 +36,12 @@ Boardllo is a Trello clone that provides a robust backend to manage boards, list
 4. Set up environment variables:
     Create a `.env` file in the root directory and add the following:
     ```env
-    MONGODB_URI=your_mongodb_uri
-    JWT_SECRET=your_jwt_secret
+    DB_URL=your_mongodb_uri
+    DB_NAME=your_db_name
+    SECRET=your_token_secret
+    # Optional: comma-separated browser origins allowed to call the API and
+    # open sockets. Not needed when the frontend is served by this server.
+    # ALLOWED_ORIGINS=https://app.example.com,https://staging.example.com
     ```
 
 ### Running the Server

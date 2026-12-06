@@ -8,7 +8,7 @@ process.env.TEST_DB_URL = mongod.getUri()
 const { dbService } = await import('../services/db.service.js')
 
 beforeEach(async () => {
-	for (const name of ['user', 'board', 'review']) {
+	for (const name of ['user', 'board']) {
 		const collection = await dbService.getCollection(name)
 		await collection.deleteMany({})
 	}

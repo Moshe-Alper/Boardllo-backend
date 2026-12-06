@@ -1,6 +1,5 @@
 import { dbService, USERNAME_COLLATION } from '../../services/db.service.js'
 import {logger} from '../../services/logger.service.js'
-import {reviewService} from '../review/review.service.js'
 import { ObjectId } from 'mongodb'
 import { conflict } from '../../services/errors.js'
 
@@ -43,20 +42,10 @@ async function query(filterBy = {}) {
 async function getById(userId) {
     if (!_isHexId(userId)) return null
     try {
-        var criteria = { _id: ObjectId.createFromHexString(userId) }
+        const criteria = { _id: ObjectId.createFromHexString(userId) }
 
         const collection = await dbService.getCollection('user')
         const user = await collection.findOne(criteria, { projection: { password: 0 } })
-        if (!user) return null
-
-        criteria = { byUserId: userId }
-
-        user.givenReviews = await reviewService.query(criteria)
-        user.givenReviews = user.givenReviews.map(review => {
-            delete review.byUser
-            return review
-        })
-
         return user
     } catch (err) {
         logger.error(`while finding user by id: ${userId}`, err)
@@ -178,9 +167,6 @@ function _buildCriteria(filterBy) {
 				fullname: txtCriteria,
 			},
 		]
-	}
-	if (filterBy.minBalance) {
-		criteria.score = { $gte: filterBy.minBalance }
 	}
 	return criteria
 }

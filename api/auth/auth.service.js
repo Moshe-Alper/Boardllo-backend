@@ -83,7 +83,6 @@ function validateToken(loginToken) {
 async function getCurrentUser(loggedinUser) {
 	const user = await userService.getById(String(loggedinUser._id))
 	if (!user) return null
-	delete user.givenReviews
 	user._id = user._id.toString()
 	return user
 }

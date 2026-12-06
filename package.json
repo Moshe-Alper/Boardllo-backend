@@ -11,7 +11,8 @@
     "server:prod:mac": "export NODE_ENV=production && node --env-file=.env server.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "seed:demo": "node --env-file=.env scripts/seed-demo.js"
   },
   "author": "Me",
   "license": "ISC",
