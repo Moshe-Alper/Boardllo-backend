@@ -214,7 +214,6 @@ describe('GET /api/auth/me', () => {
 		expect(res.status).toBe(200)
 		expect(res.body).toMatchObject({ _id: user._id, fullname: 'New Name', isAdmin: false })
 		expect(res.body).not.toHaveProperty('password')
-		expect(res.body).not.toHaveProperty('givenReviews')
 
 		const renewed = getLoginCookie(res)
 		expect(renewed).toBeTruthy()

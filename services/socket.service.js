@@ -2,22 +2,18 @@ import { Server } from 'socket.io'
 import { logger } from './logger.service.js'
 import { authService } from '../api/auth/auth.service.js'
 import { boardService } from '../api/board/board.service.js'
+import { allowedOrigins } from '../config/index.js'
 
 let gIo = null
 
 export function setupSocketAPI(http) {
     gIo = new Server(http, {
-        cors: {
-            origin: process.env.NODE_ENV === 'production' 
-                ? ['your-production-domain'] 
-                : ['http://localhost:5173', 'http://localhost:3000'],
-            credentials: true
-        }
+        // Same list as Express (see app.js)
+        cors: { origin: allowedOrigins, credentials: true }
     })
 
     // Authenticate every socket from the same httpOnly loginToken cookie the REST API uses.
-    // Anonymous sockets may still connect (e.g. to receive public broadcasts),
-    // but cannot join board/task rooms or send board/task events.
+    // Anonymous sockets may still connect, but cannot join board/task rooms or send board/task events.
     gIo.use((socket, next) => {
         const token = _getCookie(socket.handshake.headers.cookie, 'loginToken')
         socket.data.user = token ? authService.validateToken(token) : null
@@ -27,7 +23,6 @@ export function setupSocketAPI(http) {
     gIo.on('connection', socket => {
         const user = socket.data.user
         if (user) {
-            socket.userId = String(user._id)
             // Every tab of a user shares this room, for events about them (see emitToUserRoom)
             socket.join(_userRoom(user._id))
         }
@@ -98,19 +93,6 @@ export function setupSocketAPI(http) {
         socket.on('user-stopped-typing', ({ taskId } = {}) => {
             if (!taskId || socket.myTask !== taskId) return
             socket.broadcast.to(taskId).emit('user-stopped-typing')
-        })
-
-        // User session management.
-        // The user id comes from the verified cookie, never from the client payload.
-        socket.on('set-user-socket', () => {
-            if (!socket.data.user) return
-            socket.userId = String(socket.data.user._id)
-            logger.info(`Setting socket.userId = ${socket.userId} for socket [id: ${socket.id}]`)
-        })
-
-        socket.on('unset-user-socket', () => {
-            logger.info(`Removing socket.userId for socket [id: ${socket.id}]`)
-            delete socket.userId
         })
     })
 }
@@ -199,64 +181,10 @@ function _userRoom(userId) {
     return 'user:' + String(userId)
 }
 
-async function emitTo({ type, data, label }) {
-    if (!gIo) return // no socket server (tests, or shutting down)
-    if (label) gIo.to('watching:' + label).emit(type, data)
-    else gIo.emit(type, data)
-}
-
-async function emitToUser({ type, data, userId }) {
-    if (!gIo) return // no socket server (tests, or shutting down)
-    userId = userId.toString()
-    const socket = await _getUserSocket(userId)
-
-    if (socket) {
-        logger.info(`Emitting event: ${type} to user: ${userId} socket [id: ${socket.id}]`)
-        socket.emit(type, data)
-    } else {
-        logger.info(`No active socket for user: ${userId}`)
-    }
-}
-
-async function broadcast({ type, data, room = null, userId }) {
-    if (!gIo) return // no socket server (tests, or shutting down)
-    userId = userId.toString()
-    
-    logger.info(`Broadcasting event: ${type}`)
-    const excludedSocket = await _getUserSocket(userId)
-    if (room && excludedSocket) {
-        logger.info(`Broadcast to room ${room} excluding user: ${userId}`)
-        excludedSocket.broadcast.to(room).emit(type, data)
-    } else if (excludedSocket) {
-        logger.info(`Broadcast to all excluding user: ${userId}`)
-        excludedSocket.broadcast.emit(type, data)
-    } else if (room) {
-        logger.info(`Emit to room: ${room}`)
-        gIo.to(room).emit(type, data)
-    } else {
-        logger.info(`Emit to all`)
-        gIo.emit(type, data)
-    }
-}
-
-async function _getUserSocket(userId) {
-    const sockets = await _getAllSockets()
-    const socket = sockets.find(s => s.userId === userId)
-    return socket
-}
-
-async function _getAllSockets() {
-    const sockets = await gIo.fetchSockets()
-    return sockets
-}
-
 export const socketService = {
     setupSocketAPI,
     closeSocketAPI,
-    emitTo,
     emitToBoard,
     removeUserFromBoard,
     emitToUserRoom,
-    emitToUser,
-    broadcast,
 }

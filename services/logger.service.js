@@ -10,7 +10,7 @@ export const logger = {
 
 const logsDir = './logs'
 
-if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir)
+fs.mkdirSync(logsDir, { recursive: true }) // no-op if it exists; parallel test workers may race here
 
 function doLog(level, ...args) {
 	// Keep test output readable and don't write test runs into the log file

@@ -10,7 +10,7 @@ export async function getUser(req, res) {
     if (!user) throw notFound('User not found')
 
     // Others (e.g. a board member opening the owner's profile) only see
-    // the public fields - not the login username or the user's reviews
+    // the public fields - not the login username
     const isSelf = String(loggedinUser._id) === String(req.params.id)
     if (!isSelf && !loggedinUser.isAdmin) {
         const { _id, fullname, imgUrl, bio } = user
